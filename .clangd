@@ -1,0 +1,9 @@
+CompileFlags:
+  Add:
+    - "-Isrc/include"
+    - "-Igenerated/loom"
+    - "-Igenerated/example"
+    - "-I../third_party/protoc/include"
+    - "-IE:/project/cpp/third_party/glog/install/include"
+    - "-DGLOG_USE_GLOG_EXPORT"
+    - "-DPROTOBUF_USE_DLLS"

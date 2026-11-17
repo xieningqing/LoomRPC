@@ -1,0 +1,61 @@
+# Build directories and CMake generated files
+/build/
+/out/
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+Makefile
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+
+# Compiled binaries and debug output
+/bin/Debug/
+/bin/Release/
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.exp
+
+# Local dependency builds and accidental local install output
+/third_party/*/build*/
+/third_party/*/install/
+/$GlogInstall/
+
+# IDE and editor state
+/.vs/
+/.vscode/
+*.user
+*.suo
+*.swp
+*.swo
+
+# Logs and runtime data
+/logs/*
+*.log
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.secret
+*.credentials
+*.pem
+*.key
+*.pfx
+*.jks
+/config/local.*
+/config/*.local.*
+/config/*secret*
+/config/*password*
+
+# Fixed reference checkout is local reading material, not project source
+/Krpc-reference/

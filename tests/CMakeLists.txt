@@ -1,0 +1,88 @@
+# CMake 3.16 的 GENERATED 属性需要在使用源码的目录中声明。
+set_source_files_properties(${LOOM_GENERATED_FILES} PROPERTIES GENERATED TRUE)
+
+# 阶段 1 的最小验收目标：只编译契约测试和 Protobuf 生成文件。
+add_executable(proto_contract_test
+    proto_contract_test.cc
+    ${PROJECT_SOURCE_DIR}/generated/loom/rpc_header.pb.cc
+    ${PROJECT_SOURCE_DIR}/generated/loom/rpc_header.pb.h
+    ${PROJECT_SOURCE_DIR}/generated/example/user.pb.cc
+    ${PROJECT_SOURCE_DIR}/generated/example/user.pb.h
+)
+
+add_dependencies(proto_contract_test loom_proto)
+
+target_include_directories(proto_contract_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/generated/loom
+    ${PROJECT_SOURCE_DIR}/generated/example
+)
+
+# 阶段 1 不依赖 Muduo 或 ZooKeeper，只链接本地 Protobuf Debug 包。
+target_link_libraries(proto_contract_test PRIVATE loom_protobuf)
+
+# 该本地 Protobuf 包是 DLL，因此测试目标需要导入宏。
+if(WIN32)
+    target_compile_definitions(proto_contract_test PRIVATE PROTOBUF_USE_DLLS)
+endif()
+
+# 测试程序统一输出到 bin，并在构建后复制 Protobuf Debug DLL。
+set_target_properties(proto_contract_test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+)
+
+add_custom_command(TARGET proto_contract_test POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${LOOM_PROTOBUF_DLL}"
+        "$<TARGET_FILE_DIR:proto_contract_test>"
+)
+
+# 阶段 2 测试复用核心库，只验证配置解析和 Controller 状态。
+add_executable(config_test
+    config_test.cc
+)
+
+target_include_directories(config_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/include
+)
+
+target_link_libraries(config_test PRIVATE loom_core)
+
+set_target_properties(config_test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+)
+
+add_custom_command(TARGET config_test POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${LOOM_PROTOBUF_DLL}"
+        "$<TARGET_FILE_DIR:config_test>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${LOOM_GLOG_DLL}"
+        "$<TARGET_FILE_DIR:config_test>"
+)
+
+# 阶段 3 的核心实现由学习者落地后启用，避免阶段二在核心文件缺失时被阻断。
+if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
+    add_executable(service_registry_test
+        service_registry_test.cc
+    )
+
+    target_include_directories(service_registry_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/generated/example
+    )
+
+    target_link_libraries(service_registry_test PRIVATE loom_core)
+
+    set_target_properties(service_registry_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+    )
+
+    add_custom_command(TARGET service_registry_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${LOOM_PROTOBUF_DLL}"
+            "$<TARGET_FILE_DIR:service_registry_test>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${LOOM_GLOG_DLL}"
+            "$<TARGET_FILE_DIR:service_registry_test>"
+    )
+endif()
