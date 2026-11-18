@@ -25,16 +25,38 @@ if(WIN32)
     target_compile_definitions(proto_contract_test PRIVATE PROTOBUF_USE_DLLS)
 endif()
 
+if(LOOM_ENABLE_MUDUO AND EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
+    add_executable(provider_server
+        provider_server.cc
+    )
+
+    target_include_directories(provider_server PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+    )
+
+    target_link_libraries(provider_server PRIVATE loom_core)
+
+    set_target_properties(provider_server PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+    )
+
+    add_custom_command(TARGET provider_server POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E echo "provider_server built"
+    )
+endif()
+
 # 测试程序统一输出到 bin，并在构建后复制 Protobuf Debug DLL。
 set_target_properties(proto_contract_test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
 )
 
-add_custom_command(TARGET proto_contract_test POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${LOOM_PROTOBUF_DLL}"
-        "$<TARGET_FILE_DIR:proto_contract_test>"
-)
+if(WIN32)
+    add_custom_command(TARGET proto_contract_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${LOOM_PROTOBUF_DLL}"
+            "$<TARGET_FILE_DIR:proto_contract_test>"
+    )
+endif()
 
 # 阶段 2 测试复用核心库，只验证配置解析和 Controller 状态。
 add_executable(config_test
@@ -51,17 +73,19 @@ set_target_properties(config_test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
 )
 
-add_custom_command(TARGET config_test POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${LOOM_PROTOBUF_DLL}"
-        "$<TARGET_FILE_DIR:config_test>"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${LOOM_GLOG_DLL}"
-        "$<TARGET_FILE_DIR:config_test>"
-)
+if(WIN32)
+    add_custom_command(TARGET config_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${LOOM_PROTOBUF_DLL}"
+            "$<TARGET_FILE_DIR:config_test>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${LOOM_GLOG_DLL}"
+            "$<TARGET_FILE_DIR:config_test>"
+    )
+endif()
 
 # 阶段 3 的核心实现由学习者落地后启用，避免阶段二在核心文件缺失时被阻断。
-if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
+if(NOT LOOM_ENABLE_MUDUO AND EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
     add_executable(service_registry_test
         service_registry_test.cc
         ${PROJECT_SOURCE_DIR}/generated/example/user.pb.cc

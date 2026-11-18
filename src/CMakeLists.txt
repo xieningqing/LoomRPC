@@ -21,13 +21,25 @@ target_include_directories(loom_core PUBLIC
     ${PROJECT_SOURCE_DIR}/generated/loom
 )
 
-target_link_libraries(loom_core PUBLIC loom_protobuf glog::glog)
+target_link_libraries(loom_core PUBLIC loom_protobuf ${LOOM_GLOG_TARGET})
 
 # 阶段 3 核心文件由学习者落地后自动加入核心库。
 if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
     target_sources(loom_core PRIVATE
         ${PROJECT_SOURCE_DIR}/src/LoomProvider.cc
         ${PROJECT_SOURCE_DIR}/src/include/LoomProvider.h
+    )
+endif()
+
+if(LOOM_ENABLE_MUDUO AND EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
+    target_include_directories(loom_core PUBLIC
+        ${LOOM_MUDUO_INCLUDE_DIR}
+    )
+    target_compile_definitions(loom_core PUBLIC LOOM_ENABLE_MUDUO)
+    target_link_libraries(loom_core PUBLIC
+        ${LOOM_MUDUO_NET_LIBRARY}
+        ${LOOM_MUDUO_BASE_LIBRARY}
+        Threads::Threads
     )
 endif()
 

@@ -22,6 +22,16 @@
             "cacheVariables": {
                 "CMAKE_GENERATOR_INSTANCE": "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools"
             }
+        },
+        {
+            "name": "linux-debug",
+            "displayName": "LoomRPC - Linux WSL Debug",
+            "generator": "Unix Makefiles",
+            "binaryDir": "${sourceDir}/build/wsl",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "LOOM_ENABLE_MUDUO": "ON"
+            }
         }
     ],
     "buildPresets": [
@@ -29,6 +39,10 @@
             "name": "msvc-debug",
             "configurePreset": "msvc-debug",
             "configuration": "Debug"
+        },
+        {
+            "name": "linux-debug",
+            "configurePreset": "linux-debug"
         }
     ]
 }
