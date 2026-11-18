@@ -64,6 +64,8 @@ add_custom_command(TARGET config_test POST_BUILD
 if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
     add_executable(service_registry_test
         service_registry_test.cc
+        ${PROJECT_SOURCE_DIR}/generated/example/user.pb.cc
+        ${PROJECT_SOURCE_DIR}/generated/example/user.pb.h
     )
 
     target_include_directories(service_registry_test PRIVATE
