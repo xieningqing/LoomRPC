@@ -112,3 +112,33 @@ if(NOT LOOM_ENABLE_MUDUO AND EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
             "$<TARGET_FILE_DIR:service_registry_test>"
     )
 endif()
+
+if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomFrameCodec.cc")
+    add_executable(frame_codec_test
+        frame_codec_test.cc
+        ${PROJECT_SOURCE_DIR}/generated/loom/rpc_header.pb.cc
+        ${PROJECT_SOURCE_DIR}/generated/loom/rpc_header.pb.h
+    )
+
+    target_include_directories(frame_codec_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/generated/loom
+    )
+
+    target_link_libraries(frame_codec_test PRIVATE loom_core)
+
+    set_target_properties(frame_codec_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+    )
+
+    if(WIN32)
+        add_custom_command(TARGET frame_codec_test POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${LOOM_PROTOBUF_DLL}"
+                "$<TARGET_FILE_DIR:frame_codec_test>"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${LOOM_GLOG_DLL}"
+                "$<TARGET_FILE_DIR:frame_codec_test>"
+        )
+    endif()
+endif()

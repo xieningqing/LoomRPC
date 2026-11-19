@@ -31,6 +31,13 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
     )
 endif()
 
+if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomFrameCodec.cc")
+    target_sources(loom_core PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/LoomFrameCodec.cc
+        ${PROJECT_SOURCE_DIR}/src/include/LoomFrameCodec.h
+    )
+endif()
+
 if(LOOM_ENABLE_MUDUO AND EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
     target_include_directories(loom_core PUBLIC
         ${LOOM_MUDUO_INCLUDE_DIR}
