@@ -1,14 +1,43 @@
 #include "LoomProvider.h"
-
+#include "LoomFrameCodec.h"
 #include "LoomApplication.h"
+#include "LoomController.h"
 
 #include <iostream>
 #include <memory>
 #include <utility>
 
 #ifdef LOOM_ENABLE_MUDUO
+#include <arpa/inet.h>
+#include <cstring>
 #include <cstdlib>
+#include<boost/any.hpp>
+#include <limits>
 #endif
+
+#ifdef LOOM_ENABLE_ZOOKEEPER
+#include "zookeeperutil.h"
+#endif
+
+#ifdef LOOM_ENABLE_MUDUO
+namespace
+{
+    class LoomClosure final : public google::protobuf::Closure
+    {
+    public:
+        explicit LoomClosure(std::function<void()> callback) : callback_(std::move(callback)){}
+
+        void Run() override
+        {
+            callback_();
+            delete this;
+        }
+    private:
+        std::function<void()> callback_;
+    };
+}
+#endif
+
 
 LoomProvider::~LoomProvider()
 {
@@ -127,6 +156,11 @@ const google::protobuf::MethodDescriptor *LoomProvider::FindMethod(
 
 #ifdef LOOM_ENABLE_MUDUO
 
+void LoomProvider::Stop()
+{
+    event_loop_.quit();
+}
+
 void LoomProvider::Run()
 {
     const LoomConfig &config = LoomApplication::GetConfig();
@@ -171,7 +205,31 @@ void LoomProvider::Run()
             muduo::Timestamp receive_time) {
             OnMessage(connection, buffer, receive_time);
         });
+#ifdef LOOM_ENABLE_ZOOKEEPER
+    ZkClient zk_client;
+    if(!zk_client.Start()){
+        std::cerr << "failed to connect to ZooKeeper; provider will not start"
+                  << std::endl;
+        return;
+    }
+    const std::string instance = ip + ":" + std::to_string(port);
 
+    for(const auto &entry: service_map_){
+        const std::string service_path = "/" + entry.first;
+        const std::string instance_path = service_path +"/" + instance;
+
+        if(!zk_client.Create(service_path,"",0)){
+            std::cerr <<"fail to create service node:" << service_path <<std::endl;
+            return;
+        }
+
+        if(!zk_client.Create(instance_path,instance,ZOO_EPHEMERAL)){
+            std::cerr << "failed to register service instance: "
+                      << instance_path << std::endl;
+            return;
+        }
+    }
+#endif
     server_->start();
 
     std::cout << "LoomProvider listening on "
@@ -179,6 +237,21 @@ void LoomProvider::Run()
 
     // Run 是阻塞入口，直到 EventLoop 被退出。
     event_loop_.loop();
+}
+
+
+std::shared_ptr<LoomFrameDecoder> LoomProvider::GetDecoder(const muduo::net::TcpConnectionPtr &connection)
+{
+    const boost::any &context = connection->getContext();
+
+    if(!context.empty()){
+        return boost::any_cast<std::shared_ptr<LoomFrameDecoder>>(context);
+    }
+
+    auto decoder = std::make_shared<LoomFrameDecoder>();
+
+    connection->setContext(decoder);
+    return decoder;
 }
 
 void LoomProvider::OnConnection(
@@ -203,15 +276,133 @@ void LoomProvider::OnMessage(
     muduo::net::Buffer *buffer,
     muduo::Timestamp receive_time)
 {
-    (void)connection;
     (void)receive_time;
 
-    std::cout << "received "
-              << buffer->readableBytes()
-              << " bytes" << std::endl;
+    std::shared_ptr<LoomFrameDecoder> decoder;
 
-    // 阶段四还不解析 RPC 协议，先消费收到的字节，避免 Buffer 无限增长。
+    try{
+        decoder = GetDecoder(connection);
+    }catch(const boost::bad_any_cast &){
+        std::cerr << "connection context has an invalid type"
+                  << std::endl;
+        connection->shutdown();
+        return;
+    }
+
+    std::vector<LoomDecodedFrame> frames;
+
+    if(!decoder->Feed(buffer->peek(),buffer->readableBytes(),&frames)){
+        std::cerr << "invalid RPC frame" << std::endl;
+        buffer->retrieveAll();
+        connection->shutdown();
+        return;
+    }
+
     buffer->retrieveAll();
+
+    for(const LoomDecodedFrame &frame:frames){
+        const std::string service_name = frame.header.service_name();
+
+        const std::string method_name = frame.header.method_name();
+
+        google::protobuf::Service *service =
+            FindService(service_name);
+
+        const google::protobuf::MethodDescriptor *method =
+            FindMethod(service_name, method_name);
+
+        if(service == nullptr || method == nullptr){
+            std::cerr << "RPC method not found: "
+                      << service_name << "."
+                      << method_name << std::endl;
+            connection->shutdown();
+            return;
+        }
+
+        google::protobuf::Message *request =
+            service->GetRequestPrototype(method).New();
+        google::protobuf::Message *response =
+            service->GetResponsePrototype(method).New();
+
+        if (!request->ParseFromString(frame.args))
+        {
+            delete request;
+            delete response;
+
+            std::cerr << "request body parse failed" << std::endl;
+
+            connection->shutdown();
+            return;
+        }
+
+        auto *done = new LoomClosure([this, connection, response, request]() {
+            SendRpcResponse(
+                connection,
+                response,
+                request);
+        });
+
+        LoomController controller;
+
+        // 阶段六使用同步业务调用。
+        // 业务方法调用 done->Run() 后，响应对象由 Closure 释放。
+        service->CallMethod(
+            method,
+            &controller,
+            request,
+            response,
+            done);
+    }
+}
+
+void LoomProvider::SendRpcResponse(
+    const muduo::net::TcpConnectionPtr &connection,
+    google::protobuf::Message *response,
+    google::protobuf::Message *request)
+{
+    std::string response_bytes;
+
+    if(!response->SerializeToString(&response_bytes)){
+        std::cerr << "response serialization failed" << std::endl;
+
+        delete response;
+        delete request;
+        connection->shutdown();
+        return;
+    }
+
+    if (response_bytes.size() >
+        std::numeric_limits<std::uint32_t>::max())
+    {
+        std::cerr << "response is too large"
+                  << std::endl;
+
+        delete response;
+        delete request;
+        connection->shutdown();
+        return;
+    }
+    const std::uint32_t response_length = static_cast<std::uint32_t>(response_bytes.size());
+
+    const std::uint32_t network_length = htonl(response_length);
+
+    std::string output;
+    output.resize(4 + response_bytes.size());
+
+    std::memcpy(&output[0],&network_length,sizeof(network_length));
+
+    if (!response_bytes.empty())
+    {
+        std::memcpy(
+            &output[4],
+            response_bytes.data(),
+            response_bytes.size());
+    }
+
+    connection->send(output);
+
+    delete response;
+    delete request;
 }
 
 #endif

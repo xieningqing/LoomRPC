@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 project(LoomRPC LANGUAGES CXX)
 
 option(LOOM_ENABLE_MUDUO "Build the Muduo server skeleton" OFF)
+option(LOOM_ENABLE_ZOOKEEPER "Build the ZooKeeper client wrapper" OFF)
 
 set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -92,6 +93,22 @@ if(LOOM_ENABLE_MUDUO)
        NOT LOOM_MUDUO_NET_LIBRARY OR
        NOT LOOM_MUDUO_BASE_LIBRARY)
         message(FATAL_ERROR "Muduo was requested but its headers/libraries were not found")
+    endif()
+endif()
+
+if(LOOM_ENABLE_ZOOKEEPER)
+    find_path(LOOM_ZOOKEEPER_INCLUDE_DIR
+        NAMES zookeeper/zookeeper.h
+        PATHS /usr/include /usr/local/include
+    )
+    find_library(LOOM_ZOOKEEPER_MT_LIBRARY
+        NAMES zookeeper_mt
+        PATHS /usr/lib /usr/local/lib
+    )
+
+    if(NOT LOOM_ZOOKEEPER_INCLUDE_DIR OR
+       NOT LOOM_ZOOKEEPER_MT_LIBRARY)
+        message(FATAL_ERROR "ZooKeeper C client headers/library were not found")
     endif()
 endif()
 

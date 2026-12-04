@@ -28,10 +28,13 @@ endif()
 if(LOOM_ENABLE_MUDUO AND EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
     add_executable(provider_server
         provider_server.cc
+        ${PROJECT_SOURCE_DIR}/generated/example/user.pb.cc
+        ${PROJECT_SOURCE_DIR}/generated/example/user.pb.h
     )
 
     target_include_directories(provider_server PRIVATE
         ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/generated/example
     )
 
     target_link_libraries(provider_server PRIVATE loom_core)
@@ -141,4 +144,104 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomFrameCodec.cc")
                 "$<TARGET_FILE_DIR:frame_codec_test>"
         )
     endif()
+endif()
+
+if(EXISTS "${PROJECT_SOURCE_DIR}/src/ConsistentHash.cc")
+    add_executable(consistent_hash_test
+        consistent_hash_test.cc
+        ${PROJECT_SOURCE_DIR}/src/ConsistentHash.cc
+    )
+
+    target_include_directories(consistent_hash_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+    )
+
+    set_target_properties(consistent_hash_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+    )
+endif()
+
+if(LOOM_ENABLE_MUDUO AND EXISTS "${PROJECT_SOURCE_DIR}/src/LoomFrameCodec.cc")
+    add_executable(rpc_e2e_test
+        rpc_e2e_test.cc
+        ${PROJECT_SOURCE_DIR}/generated/example/user.pb.cc
+        ${PROJECT_SOURCE_DIR}/generated/example/user.pb.h
+    )
+
+    target_include_directories(rpc_e2e_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/generated/example
+    )
+
+    target_link_libraries(rpc_e2e_test PRIVATE loom_core)
+
+    set_target_properties(rpc_e2e_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+    )
+
+    if(WIN32)
+        add_custom_command(TARGET rpc_e2e_test POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${LOOM_PROTOBUF_DLL}"
+                "$<TARGET_FILE_DIR:rpc_e2e_test>"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${LOOM_GLOG_DLL}"
+                "$<TARGET_FILE_DIR:rpc_e2e_test>"
+        )
+    endif()
+endif()
+
+if(LOOM_ENABLE_MUDUO AND LOOM_ENABLE_ZOOKEEPER AND
+   EXISTS "${PROJECT_SOURCE_DIR}/src/ServiceDiscovery.cc")
+    add_executable(discovery_e2e_test
+        discovery_e2e_test.cc
+        ${PROJECT_SOURCE_DIR}/generated/example/user.pb.cc
+        ${PROJECT_SOURCE_DIR}/generated/example/user.pb.h
+    )
+
+    target_include_directories(discovery_e2e_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/generated/example
+    )
+
+    target_link_libraries(discovery_e2e_test PRIVATE loom_core)
+
+    set_target_properties(discovery_e2e_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+    )
+endif()
+
+if(LOOM_ENABLE_ZOOKEEPER AND
+   EXISTS "${PROJECT_SOURCE_DIR}/src/zookeeperutil.cc")
+    add_executable(zk_test
+        zk_test.cc
+    )
+
+    target_include_directories(zk_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${LOOM_ZOOKEEPER_INCLUDE_DIR}
+    )
+
+    target_link_libraries(zk_test PRIVATE loom_core)
+
+    set_target_properties(zk_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+    )
+endif()
+
+if(LOOM_ENABLE_ZOOKEEPER AND
+   EXISTS "${PROJECT_SOURCE_DIR}/src/ServiceDiscovery.cc")
+    add_executable(service_discovery_test
+        service_discovery_test.cc
+    )
+
+    target_include_directories(service_discovery_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+    )
+
+    target_link_libraries(service_discovery_test PRIVATE loom_core)
+
+    set_target_properties(service_discovery_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+    )
 endif()

@@ -45,6 +45,25 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomChannel.cc")
     )
 endif()
 
+if(LOOM_ENABLE_ZOOKEEPER AND
+   EXISTS "${PROJECT_SOURCE_DIR}/src/zookeeperutil.cc")
+    target_sources(loom_core PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/zookeeperutil.cc
+        ${PROJECT_SOURCE_DIR}/src/include/zookeeperutil.h
+        ${PROJECT_SOURCE_DIR}/src/ConsistentHash.cc
+        ${PROJECT_SOURCE_DIR}/src/include/ConsistentHash.h
+        ${PROJECT_SOURCE_DIR}/src/ServiceDiscovery.cc
+        ${PROJECT_SOURCE_DIR}/src/include/ServiceDiscovery.h
+    )
+    target_include_directories(loom_core PUBLIC
+        ${LOOM_ZOOKEEPER_INCLUDE_DIR}
+    )
+    target_link_libraries(loom_core PUBLIC
+        ${LOOM_ZOOKEEPER_MT_LIBRARY}
+    )
+    target_compile_definitions(loom_core PUBLIC LOOM_ENABLE_ZOOKEEPER)
+endif()
+
 if(LOOM_ENABLE_MUDUO AND EXISTS "${PROJECT_SOURCE_DIR}/src/LoomProvider.cc")
     target_include_directories(loom_core PUBLIC
         ${LOOM_MUDUO_INCLUDE_DIR}

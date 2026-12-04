@@ -1,13 +1,17 @@
 #ifndef LOOM_PROVIDER_H
 #define LOOM_PROVIDER_H
 
-#include <cstddef>
-#include<google/protobuf/descriptor.h>
-#include<google/protobuf/service.h>
-#include<string>
-#include<unordered_map>
+#include "google/protobuf/stubs/callback.h"
+#include <functional>
+#include <google/protobuf/descriptor.h>
+#include <google/protobuf/service.h>
+#include <string>
+#include <unordered_map>
+#include <utility>
+
 
 #ifdef LOOM_ENABLE_MUDUO
+#include "LoomFrameCodec.h"
 #include <memory>
 
 #include <muduo/net/Buffer.h>
@@ -35,6 +39,7 @@ public:
 
 #ifdef LOOM_ENABLE_MUDUO
     void Run();
+    void Stop();
 #endif
 
 private:
@@ -56,6 +61,14 @@ private:
 
     muduo::net::EventLoop event_loop_;
     std::unique_ptr<muduo::net::TcpServer> server_;
+
+    std::shared_ptr<LoomFrameDecoder> GetDecoder(
+        const muduo::net::TcpConnectionPtr &connection);
+
+    void SendRpcResponse(
+        const muduo::net::TcpConnectionPtr &connection,
+        google::protobuf::Message *response,
+        google::protobuf::Message *request);
 #endif
 };
 
