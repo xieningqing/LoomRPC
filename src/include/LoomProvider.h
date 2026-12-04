@@ -12,7 +12,13 @@
 
 #ifdef LOOM_ENABLE_MUDUO
 #include "LoomFrameCodec.h"
+#include <condition_variable>
+#include <deque>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 #include <muduo/net/Buffer.h>
 #include <muduo/net/EventLoop.h>
@@ -59,8 +65,22 @@ private:
         muduo::net::Buffer *buffer,
         muduo::Timestamp receive_time);
 
+    void StartWorkers();
+    void StopWorkers();
+    void DispatchFrame(
+        const muduo::net::TcpConnectionPtr &connection,
+        LoomDecodedFrame frame);
+    void HandleFrame(
+        const muduo::net::TcpConnectionPtr &connection,
+        const LoomDecodedFrame &frame);
+
     muduo::net::EventLoop event_loop_;
     std::unique_ptr<muduo::net::TcpServer> server_;
+    std::mutex work_mutex_;
+    std::condition_variable work_cv_;
+    std::deque<std::function<void()>> work_queue_;
+    std::vector<std::thread> worker_threads_;
+    bool workers_stopping_ = false;
 
     std::shared_ptr<LoomFrameDecoder> GetDecoder(
         const muduo::net::TcpConnectionPtr &connection);

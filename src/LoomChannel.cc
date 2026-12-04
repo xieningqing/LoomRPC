@@ -1,6 +1,7 @@
 #include "LoomChannel.h"
 
 #include "LoomApplication.h"
+#include "LoomConnectionPool.h"
 #include "LoomFrameCodec.h"
 
 #ifdef LOOM_ENABLE_ZOOKEEPER
@@ -44,8 +45,15 @@ namespace
         std::size_t sent = 0;
         while (sent < data.size())
         {
+            int send_flags = 0;
+#ifdef MSG_NOSIGNAL
+            send_flags = MSG_NOSIGNAL;
+#endif
             const ssize_t count = send(
-                socket_fd, data.data() + sent, data.size() - sent, 0);
+                socket_fd,
+                data.data() + sent,
+                data.size() - sent,
+                send_flags);
 
             if (count > 0)
             {
@@ -129,50 +137,6 @@ namespace
         return true;
     }
 
-    int ConnectToServer(
-        const std::string &ip, std::uint16_t port, std::string *error)
-    {
-        const int socket_fd = socket(AF_INET, SOCK_STREAM, 0);
-
-        if (socket_fd < 0)
-        {
-            if (error != nullptr)
-            {
-                *error = "failed to create RPC socket";
-            }
-            return -1;
-        }
-
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_port = htons(port);
-
-        if (inet_pton(AF_INET, ip.c_str(), &address.sin_addr) != 1)
-        {
-            if (error != nullptr)
-            {
-                *error = "invalid rpcserverip " + ip;
-            }
-            close(socket_fd);
-            return -1;
-        }
-
-        if (connect(
-                socket_fd,
-                reinterpret_cast<const sockaddr *>(&address),
-                sizeof(address)) != 0)
-        {
-            if (error != nullptr)
-            {
-                *error = "failed to connect to RPC server " + ip + ":" +
-                         std::to_string(port);
-            }
-            close(socket_fd);
-            return -1;
-        }
-
-        return socket_fd;
-    }
 }
 
 void LoomChannel::CallMethod(
@@ -235,7 +199,10 @@ void LoomChannel::CallMethod(
         return;
     }
 
-    const int socket_fd = ConnectToServer(ip, port, &error);
+    LoomConnectionPool &connection_pool =
+        LoomConnectionPool::GetInstance();
+    const int socket_fd =
+        connection_pool.BorrowConnection(ip, port, &error);
 
     if (socket_fd < 0)
     {
@@ -243,11 +210,15 @@ void LoomChannel::CallMethod(
         return;
     }
 
+    const auto Fail = [&](const std::string &message) {
+        connection_pool.ReturnConnection(ip, port, socket_fd, true);
+        Complete(controller, done, message);
+    };
+
     std::string request_bytes;
     if (!request->SerializeToString(&request_bytes))
     {
-        close(socket_fd);
-        Complete(controller, done, "failed to serialize RPC request");
+        Fail("failed to serialize RPC request");
         return;
     }
 
@@ -258,15 +229,13 @@ void LoomChannel::CallMethod(
     std::string frame;
     if (!LoomFrameCodec::EncodeRequest(header, request_bytes, &frame))
     {
-        close(socket_fd);
-        Complete(controller, done, "failed to encode RPC request");
+        Fail("failed to encode RPC request");
         return;
     }
 
     if (!SendAll(socket_fd, frame, &error))
     {
-        close(socket_fd);
-        Complete(controller, done, error);
+        Fail(error);
         return;
     }
 
@@ -274,16 +243,14 @@ void LoomChannel::CallMethod(
     if (!ReceiveAll(
             socket_fd, &network_response_size, sizeof(network_response_size), &error))
     {
-        close(socket_fd);
-        Complete(controller, done, error);
+        Fail(error);
         return;
     }
 
     const std::uint32_t response_size = ntohl(network_response_size);
     if (response_size > kMaxResponseSize)
     {
-        close(socket_fd);
-        Complete(controller, done, "rpc response is too large");
+        Fail("rpc response is too large");
         return;
     }
 
@@ -291,18 +258,16 @@ void LoomChannel::CallMethod(
     if (response_size > 0 &&
         !ReceiveAll(socket_fd, &response_bytes[0], response_bytes.size(), &error))
     {
-        close(socket_fd);
-        Complete(controller, done, error);
+        Fail(error);
         return;
     }
-
-    close(socket_fd);
 
     if (!response->ParseFromString(response_bytes))
     {
-        Complete(controller, done, "failed to parse RPC response");
+        Fail("failed to parse RPC response");
         return;
     }
 
+    connection_pool.ReturnConnection(ip, port, socket_fd, false);
     Complete(controller, done, "");
 }

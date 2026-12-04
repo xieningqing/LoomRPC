@@ -42,6 +42,7 @@ namespace
 LoomProvider::~LoomProvider()
 {
 #ifdef LOOM_ENABLE_MUDUO
+    StopWorkers();
     // 退出事件循环后先销毁 TcpServer，避免它继续使用 EventLoop。
     server_.reset();
     event_loop_.quit();
@@ -156,6 +157,135 @@ const google::protobuf::MethodDescriptor *LoomProvider::FindMethod(
 
 #ifdef LOOM_ENABLE_MUDUO
 
+void LoomProvider::StartWorkers()
+{
+    std::lock_guard<std::mutex> lock(work_mutex_);
+    if (!worker_threads_.empty())
+    {
+        return;
+    }
+
+    workers_stopping_ = false;
+    constexpr std::size_t kWorkerCount = 4;
+    for (std::size_t index = 0; index < kWorkerCount; ++index)
+    {
+        worker_threads_.emplace_back([this]() {
+            for (;;)
+            {
+                std::function<void()> task;
+                {
+                    std::unique_lock<std::mutex> lock(work_mutex_);
+                    work_cv_.wait(lock, [this]() {
+                        return workers_stopping_ || !work_queue_.empty();
+                    });
+
+                    if (workers_stopping_ && work_queue_.empty())
+                    {
+                        return;
+                    }
+
+                    task = std::move(work_queue_.front());
+                    work_queue_.pop_front();
+                }
+                task();
+            }
+        });
+    }
+}
+
+void LoomProvider::StopWorkers()
+{
+    {
+        std::lock_guard<std::mutex> lock(work_mutex_);
+        if (worker_threads_.empty())
+        {
+            work_queue_.clear();
+            workers_stopping_ = false;
+            return;
+        }
+        workers_stopping_ = true;
+    }
+
+    work_cv_.notify_all();
+    for (std::thread &worker : worker_threads_)
+    {
+        if (worker.joinable())
+        {
+            worker.join();
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(work_mutex_);
+    worker_threads_.clear();
+    work_queue_.clear();
+    workers_stopping_ = false;
+}
+
+void LoomProvider::DispatchFrame(
+    const muduo::net::TcpConnectionPtr &connection,
+    LoomDecodedFrame frame)
+{
+    {
+        std::lock_guard<std::mutex> lock(work_mutex_);
+        if (workers_stopping_)
+        {
+            return;
+        }
+
+        work_queue_.emplace_back(
+            [this, connection, frame = std::move(frame)]() {
+                HandleFrame(connection, frame);
+            });
+    }
+    work_cv_.notify_one();
+}
+
+void LoomProvider::HandleFrame(
+    const muduo::net::TcpConnectionPtr &connection,
+    const LoomDecodedFrame &frame)
+{
+    const std::string service_name = frame.header.service_name();
+    const std::string method_name = frame.header.method_name();
+
+    google::protobuf::Service *service = FindService(service_name);
+    const google::protobuf::MethodDescriptor *method =
+        FindMethod(service_name, method_name);
+
+    if (service == nullptr || method == nullptr)
+    {
+        std::cerr << "RPC method not found: "
+                  << service_name << "." << method_name << std::endl;
+        connection->shutdown();
+        return;
+    }
+
+    google::protobuf::Message *request =
+        service->GetRequestPrototype(method).New();
+    google::protobuf::Message *response =
+        service->GetResponsePrototype(method).New();
+
+    if (!request->ParseFromString(frame.args))
+    {
+        delete request;
+        delete response;
+        std::cerr << "request body parse failed" << std::endl;
+        connection->shutdown();
+        return;
+    }
+
+    auto *done = new LoomClosure([this, connection, response, request]() {
+        SendRpcResponse(connection, response, request);
+    });
+
+    LoomController controller;
+    service->CallMethod(
+        method,
+        &controller,
+        request,
+        response,
+        done);
+}
+
 void LoomProvider::Stop()
 {
     event_loop_.quit();
@@ -230,6 +360,7 @@ void LoomProvider::Run()
         }
     }
 #endif
+    StartWorkers();
     server_->start();
 
     std::cout << "LoomProvider listening on "
@@ -237,6 +368,7 @@ void LoomProvider::Run()
 
     // Run 是阻塞入口，直到 EventLoop 被退出。
     event_loop_.loop();
+    StopWorkers();
 }
 
 
@@ -300,58 +432,9 @@ void LoomProvider::OnMessage(
 
     buffer->retrieveAll();
 
-    for(const LoomDecodedFrame &frame:frames){
-        const std::string service_name = frame.header.service_name();
-
-        const std::string method_name = frame.header.method_name();
-
-        google::protobuf::Service *service =
-            FindService(service_name);
-
-        const google::protobuf::MethodDescriptor *method =
-            FindMethod(service_name, method_name);
-
-        if(service == nullptr || method == nullptr){
-            std::cerr << "RPC method not found: "
-                      << service_name << "."
-                      << method_name << std::endl;
-            connection->shutdown();
-            return;
-        }
-
-        google::protobuf::Message *request =
-            service->GetRequestPrototype(method).New();
-        google::protobuf::Message *response =
-            service->GetResponsePrototype(method).New();
-
-        if (!request->ParseFromString(frame.args))
-        {
-            delete request;
-            delete response;
-
-            std::cerr << "request body parse failed" << std::endl;
-
-            connection->shutdown();
-            return;
-        }
-
-        auto *done = new LoomClosure([this, connection, response, request]() {
-            SendRpcResponse(
-                connection,
-                response,
-                request);
-        });
-
-        LoomController controller;
-
-        // 阶段六使用同步业务调用。
-        // 业务方法调用 done->Run() 后，响应对象由 Closure 释放。
-        service->CallMethod(
-            method,
-            &controller,
-            request,
-            response,
-            done);
+    for (const LoomDecodedFrame &frame : frames)
+    {
+        DispatchFrame(connection, frame);
     }
 }
 

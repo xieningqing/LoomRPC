@@ -45,6 +45,14 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomChannel.cc")
     )
 endif()
 
+if(EXISTS "${PROJECT_SOURCE_DIR}/src/LoomConnectionPool.cc")
+    target_sources(loom_core PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/LoomConnectionPool.cc
+        ${PROJECT_SOURCE_DIR}/src/include/LoomConnectionPool.h
+        ${PROJECT_SOURCE_DIR}/src/include/MPMCQueue.h
+    )
+endif()
+
 if(LOOM_ENABLE_ZOOKEEPER AND
    EXISTS "${PROJECT_SOURCE_DIR}/src/zookeeperutil.cc")
     target_sources(loom_core PRIVATE

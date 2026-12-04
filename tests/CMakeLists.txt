@@ -211,6 +211,26 @@ if(LOOM_ENABLE_MUDUO AND LOOM_ENABLE_ZOOKEEPER AND
     )
 endif()
 
+if(LOOM_ENABLE_MUDUO AND
+   EXISTS "${PROJECT_SOURCE_DIR}/src/LoomConnectionPool.cc")
+    add_executable(concurrency_e2e_test
+        concurrency_e2e_test.cc
+        ${PROJECT_SOURCE_DIR}/generated/example/user.pb.cc
+        ${PROJECT_SOURCE_DIR}/generated/example/user.pb.h
+    )
+
+    target_include_directories(concurrency_e2e_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/generated/example
+    )
+
+    target_link_libraries(concurrency_e2e_test PRIVATE loom_core)
+
+    set_target_properties(concurrency_e2e_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin
+    )
+endif()
+
 if(LOOM_ENABLE_ZOOKEEPER AND
    EXISTS "${PROJECT_SOURCE_DIR}/src/zookeeperutil.cc")
     add_executable(zk_test
